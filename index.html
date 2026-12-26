@@ -511,15 +511,15 @@ const sample = k => {
 async function refresh() {
   if (busy) return;
   busy = true; $("go").disabled = true; $("go").textContent = "Actualizando…";
-  const got = await Promise.allSettled(places.map(async p => { const d = await get(url(p)); if (!d.current || !d.hourly || !d.daily) throw new Error("forma"); data[id(p)] = { ...d, at: Date.now() }; }).concat(getAlerts()));
+  const got = await Promise.allSettled(places.map(async p => { const d = await get(url(p)).catch(() => new Promise(f => setTimeout(f, 2000)).then(() => get(url(p)))); if (!d.current || !d.hourly || !d.daily) throw new Error("forma"); data[id(p)] = { ...d, at: Date.now() }; }).concat(getAlerts()));
   const w = got.slice(0, -1), bad = w.some(g => g.status === "rejected"); busy = false; tried = true; $("go").disabled = false; $("go").textContent = "Actualizar";
   if (w.some(g => g.status === "fulfilled")) save("datos", Object.fromEntries(places.map(p => [id(p), data[id(p)]]).filter(x => x[1])));
-  $("msg").textContent = !bad ? "" : places.every(p => data[id(p)]) ? "No pude actualizar todo. Estás viendo lo último que se guardó." : "No pude traer el pronóstico. Lo que ves es un ejemplo del diseño, no el tiempo real.";
+  $("msg").textContent = !bad ? "" : places.every(p => data[id(p)]) ? "No pude actualizar todo. Estás viendo lo último que se guardó." : places.some(p => data[id(p)]) ? "No pude traer el pronóstico de " + places.filter(p => !data[id(p)]).map(p => p.name).join(" ni de ") + ". Probá con Actualizar en un rato." : "No pude traer el pronóstico. Lo que ves es un ejemplo del diseño, no el tiempo real.";
   collect(); show();
 }
 // Lo que hace falta de "ahora" para cualquier pantalla.
 function now(i) {
-  const p = places[i], d = data[id(p)] ?? (tried ? sample(i) : null); if (!d) return null;
+  const p = places[i], d = data[id(p)] ?? (tried && !places.some(q => data[id(q)]) ? sample(i) : null); if (!d) return null;
   const z = d.timezone, t0 = Date.now() / 1000, H = d.hourly, D = d.daily, C = d.current, n = Math.max(0, H.time.findLastIndex(t => t <= t0)), t = Math.max(0, D.time.findLastIndex(x => x <= t0)), old = t0 - C.time > 5400;
   const c = old ? { ...C, temperature_2m: H.temperature_2m[n], weather_code: H.weather_code[n] } : C, isDay = t0 >= D.sunrise[t] && t0 < D.sunset[t], code = c.weather_code;
   const next = [...Array(24).keys()].map(k => n + k).filter(k => k < H.time.length), prob = k => H.precipitation_probability[k] ?? 0, top = Math.max(...next.map(prob)), first = next.find(k => prob(k) >= 40), peak = next.find(k => prob(k) === top);
@@ -560,7 +560,7 @@ const alertNote = () => fresh() ? "Alertas del SMN revisadas a las " + clock(ale
 const PAGE = {
   inicio() {
     const L = places.map((p, i) => now(i));
-    $("two").innerHTML = L.map((a, i) => a ? `<a class="t home p${i % 3}" href="#ciudad-${i}"><div class="in"><h2>${esc(a.p.name)}</h2><div class="top"><div><div class="temp">${R(a.temp)}<small>°C</small></div><div class="sky">${word(a.code)}</div><div>Máx ${deg(a.hi)}, mín ${deg(a.lo)}</div></div><canvas class="pic"></canvas></div><div class="rain">${a.rain}</div>${a.d.demo ? "" : stamps(a.p, a.z)}</div><div class="cut"></div><div class="five">${[3, 6, 9, 12, 15].map(k => coupon(a.H, a.z, a.n + k)).join("")}</div></a>` : `<div class="t home p${i % 3}"><div class="in"><h2>${esc(places[i].name)}</h2><p>Buscando el pronóstico…</p></div></div>`).join("");
+    $("two").innerHTML = L.map((a, i) => a ? `<a class="t home p${i % 3}" href="#ciudad-${i}"><div class="in"><h2>${esc(a.p.name)}</h2><div class="top"><div><div class="temp">${R(a.temp)}<small>°C</small></div><div class="sky">${word(a.code)}</div><div>Máx ${deg(a.hi)}, mín ${deg(a.lo)}</div></div><canvas class="pic"></canvas></div><div class="rain">${a.rain}</div>${a.d.demo ? "" : stamps(a.p, a.z)}</div><div class="cut"></div><div class="five">${[3, 6, 9, 12, 15].map(k => coupon(a.H, a.z, a.n + k)).join("")}</div></a>` : `<div class="t home p${i % 3}"><div class="in"><h2>${esc(places[i].name)}</h2><p>${tried ? "Sin pronóstico por ahora." : "Buscando el pronóstico…"}</p></div></div>`).join("");
     document.querySelectorAll("#two canvas").forEach((k, j) => { const i = L.map((a, q) => a ? q : -1).filter(q => q >= 0)[j]; sceneOf(k, i, L[i]); });
     $("note").innerHTML = alertNote();
   },
@@ -704,7 +704,7 @@ function show() {
   if (page === "ciudad") { cur = Math.min(+i || 0, places.length - 1); save("actual", cur); }
   document.querySelectorAll(".page").forEach(e => { e.hidden = e.id !== "p-" + page; });
   document.querySelectorAll("nav a").forEach(a => { const on = a.hash === "#" + page || (page === "ciudad" && a.hash === "#inicio"); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
-  PAGE[page](); const a = now(page === "ciudad" ? cur : 0); $("when").textContent = !a ? "" : a.d.demo ? "Datos de ejemplo" : "Actualizado " + (Date.now() - a.d.at < 60000 ? "recién" : (Date.now() - a.d.at > 72000000 ? "el " + new Date(a.d.at).toLocaleDateString(LOC) + " " : "") + "a las " + clock(a.d.at / 1000));
+  PAGE[page](); const a = now(page === "ciudad" ? cur : Math.max(0, places.findIndex(p => data[id(p)]))); $("when").textContent = !a ? "" : a.d.demo ? "Datos de ejemplo" : "Actualizado " + (Date.now() - a.d.at < 60000 ? "recién" : (Date.now() - a.d.at > 72000000 ? "el " + new Date(a.d.at).toLocaleDateString(LOC) + " " : "") + "a las " + clock(a.d.at / 1000));
 }
 addEventListener("hashchange", () => { show(); scrollTo(0, 0); $("hours").scrollLeft = 0; });
 $("go").addEventListener("click", () => { delete extra.mundo; sat.key = ""; refresh(); });
