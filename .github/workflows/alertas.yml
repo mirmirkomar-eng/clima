@@ -1,0 +1,40 @@
+name: Alertas del SMN para la app del clima
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *" # cada 15 minutos, más o menos
+  workflow_dispatch: # y cuando toques "Run workflow"
+
+permissions:
+  contents: write # para guardar alertas.json en la rama clima-datos
+
+concurrency:
+  group: clima-alertas
+
+jobs:
+  copiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Traer lo que ya se había leído
+        run: |
+          mkdir datos
+          if git fetch --depth 1 origin clima-datos; then
+            git show FETCH_HEAD:vistas.json > datos/vistas.json || rm -f datos/vistas.json
+          fi
+      - name: Copiar las alertas
+        id: copia
+        run: |
+          # Si el SMN no responde, no se guarda nada y la app avisa sola que no pudo revisar.
+          if python3 .github/clima_alertas.py datos; then echo "listo=si" >> "$GITHUB_OUTPUT"; else echo "::warning::No pude copiar las alertas del SMN"; fi
+      - name: Guardar en la rama clima-datos
+        if: steps.copia.outputs.listo == 'si'
+        run: |
+          cd datos
+          git init -q -b clima-datos
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add alertas.json vistas.json
+          git commit -qm "Alertas del SMN"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" clima-datos
