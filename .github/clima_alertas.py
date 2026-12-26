@@ -35,6 +35,27 @@ def leer(xml):
             "fin": dato("expires"), "texto": texto.capitalize() if texto.isupper() else texto, "consejo": dato("instruction"), "zonas": zonas}
 
 
+def ultimas(todo):
+    """El SMN publica tandas y deja las viejas en la lista. De cada serie (tormentas en tal
+    región, viento en tal otra) queda solo la tanda más nueva, y sin repetidas."""
+    nombre = re.compile(r"CAP_(\d{14})_(.+?)_\d+\.xml$")
+    hora = lambda s: datetime.strptime(s, "%Y%m%d%H%M%S").timestamp()
+    nueva = {}
+    for u, _ in todo:
+        if m := nombre.search(u):
+            nueva[m[2]] = max(nueva.get(m[2], 0), hora(m[1]))
+    queda, ya = [], set()
+    for u, a in todo:
+        m = nombre.search(u)
+        if not a or (m and hora(m[1]) < nueva[m[2]] - 120):
+            continue
+        clave = json.dumps([a[k] for k in ("tipo", "nivel", "fin", "zonas")])
+        if clave not in ya:
+            ya.add(clave)
+            queda.append(a)
+    return queda
+
+
 def hora_utc(alertas, ahora):
     """El SMN escribe las horas en UTC pero las rotula -03:00. Sus alertas van por turnos
     que arrancan a las 0, 6, 12 y 18 de acá: si figuran a las 3, 9, 15 y 21, están en UTC."""
@@ -72,7 +93,7 @@ def main(carpeta):
     if fallas and len(fallas) > len(urls) * 0.2:
         sys.exit("Fallaron demasiadas alertas. Dejo la copia anterior.")
 
-    crudas = [a for _, a, _ in todo if a and a["ini"] and a["fin"]]
+    crudas = [a for a in ultimas([(u, a) for u, a, _ in todo]) if a["ini"] and a["fin"]]
     utc = hora_utc(crudas, ahora)
     def epoca(s):
         h = datetime.fromisoformat(s).replace(tzinfo=None)

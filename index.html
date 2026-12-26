@@ -534,7 +534,8 @@ const coupon = (H, z, i, label, temp) => { const q = H.precipitation_probability
 /* ---------- 4. alertas del SMN ---------- */
 // La dirección sale sola de donde esté publicada la app: usuario.github.io/repositorio/
 const ALERTS = `https://raw.githubusercontent.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}/clima-datos/alertas.json`;
-async function getAlerts() { const a = await get(ALERTS + "?t=" + Math.floor(Date.now() / 300000)); if (!Array.isArray(a.alertas)) throw new Error("forma"); alerts = a; save("alertas", a); }
+async function getAlerts() { const a = await get(ALERTS + "?t=" + Math.floor(Date.now() / 300000)); if (!Array.isArray(a.alertas)) throw new Error("forma"); // En el teléfono queda solo lo que está cerca de tus ciudades: la lista del país es muy pesada.
+  a.alertas = a.alertas.filter(x => places.some(p => x.zonas.some(q => away(p, q) < 60))); alerts = a; save("alertas", a); }
 const fresh = () => alerts && Date.now() / 1000 - alerts.at < 10800;
 // Distancia de una ciudad al borde de una zona, en km. Adentro da 0.
 function away(p, pol) {
