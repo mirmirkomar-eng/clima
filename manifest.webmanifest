@@ -3,7 +3,7 @@
   "short_name": "Clima",
   "description": "El tiempo en tus ciudades, en boletos de tren.",
   "lang": "es-AR",
-  "id": "./",
+  "id": "/clima/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
